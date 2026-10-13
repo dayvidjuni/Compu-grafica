@@ -18,15 +18,15 @@ function crearEsfera(radio, segmentosLatitud, segmentosLongitud) {
             const u = lon / segmentosLongitud;
             const theta = u * Math.PI * 2;
 
-            const x = radio * Math.sin(phi) * Math.cos(theta);
-            const y = radio * Math.cos(phi);
-            const z = radio * Math.sin(phi) * Math.sin(theta);
+            const nx = Math.sin(phi) * Math.cos(theta);
+            const ny = Math.cos(phi);
+            const nz = Math.sin(phi) * Math.sin(theta);
 
-            const r = 1.0;
-            const g = 0.35 + 0.45 * v;
-            const b = 0.05 + 0.15 * u;
+            const x = radio * nx;
+            const y = radio * ny;
+            const z = radio * nz;
 
-            vertices.push(x, y, z, r, g, b);
+            vertices.push(x, y, z, nx, ny, nz);
         }
     }
 
@@ -60,22 +60,35 @@ gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
 
 const vSource = `#version 300 es
 in vec3 aPosition;
-in vec3 aColor;
+in vec3 aNormal;
+
 uniform mat4 uModelMatrix;
 uniform mat4 uViewMatrix;
 uniform mat4 uProjectionMatrix;
-out vec3 vColor;
+
+out vec3 vNormal;
+
 void main() {
     gl_Position = uProjectionMatrix * uViewMatrix * uModelMatrix * vec4(aPosition, 1.0);
-    vColor = aColor;
+    vNormal = normalize(mat3(uModelMatrix) * aNormal);
 }`;
 
 const fSource = `#version 300 es
 precision highp float;
-in vec3 vColor;
+
+in vec3 vNormal;
+
+uniform vec3 uLightDirection;
+uniform vec3 uObjectColor;
+
 out vec4 outColor;
+
 void main() {
-    outColor = vec4(vColor, 1.0);
+    vec3 N = normalize(vNormal);
+    vec3 L = normalize(uLightDirection);
+    float diffuse = max(dot(N, L), 0.0);
+    vec3 color = (0.18 + 0.82 * diffuse) * uObjectColor;
+    outColor = vec4(color, 1.0);
 }`;
 
 function compShader(gl, type, src) {
@@ -111,9 +124,9 @@ const locPos = gl.getAttribLocation(prog, "aPosition");
 gl.enableVertexAttribArray(locPos);
 gl.vertexAttribPointer(locPos, 3, gl.FLOAT, false, stride, 0);
 
-const locCol = gl.getAttribLocation(prog, "aColor");
-gl.enableVertexAttribArray(locCol);
-gl.vertexAttribPointer(locCol, 3, gl.FLOAT, false, stride, 3 * Float32Array.BYTES_PER_ELEMENT);
+const locNorm = gl.getAttribLocation(prog, "aNormal");
+gl.enableVertexAttribArray(locNorm);
+gl.vertexAttribPointer(locNorm, 3, gl.FLOAT, false, stride, 3 * Float32Array.BYTES_PER_ELEMENT);
 
 function matTrans4(tx, ty, tz) {
     return new Float32Array([
@@ -218,6 +231,8 @@ gl.useProgram(prog);
 const locMat = gl.getUniformLocation(prog, "uModelMatrix");
 const locView = gl.getUniformLocation(prog, "uViewMatrix");
 const locProj = gl.getUniformLocation(prog, "uProjectionMatrix");
+const locLightDir = gl.getUniformLocation(prog, "uLightDirection");
+const locObjColor = gl.getUniformLocation(prog, "uObjectColor");
 
 const eye = [0.0, 1.5, 4.5];
 const target = [0.0, 0.0, 0.0];
@@ -232,6 +247,8 @@ const projMatrix = matPersp(fovRad, aspect, near, far);
 
 gl.uniformMatrix4fv(locView, false, viewMatrix);
 gl.uniformMatrix4fv(locProj, false, projMatrix);
+gl.uniform3fv(locLightDir, [1.0, 0.7, 1.0]);
+gl.uniform3fv(locObjColor, [0.95, 0.45, 0.08]);
 
 let anguloX = 0.0;
 let anguloY = 0.0;
