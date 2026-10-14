@@ -71,7 +71,7 @@ out vec3 vNormal;
 out vec2 vTexCoord;
 
 void main() {
-    gl_Position = uProjectionMatrix * uViewMatrix * uModelMatrix * vec4(aPosition, 1.0);
+    gl_Position = uProjectionMatrix * uViewMatrix * (uModelMatrix * vec4(aPosition, 1.0));
     vNormal = normalize(mat3(uModelMatrix) * aNormal);
     vTexCoord = aTexCoord;
 }`;
@@ -83,19 +83,25 @@ in vec3 vNormal;
 in vec2 vTexCoord;
 
 uniform vec3 uLightDirection;
-uniform float uAmbientStrength;
 uniform sampler2D uTexture;
+uniform bool uEmissive;
 
 out vec4 outColor;
 
 void main() {
-    vec3 N = normalize(vNormal);
-    vec3 L = normalize(uLightDirection);
-    float diffuse = max(dot(N, L), 0.0);
-    float illumination = uAmbientStrength + (1.0 - uAmbientStrength) * diffuse;
-    vec4 texel = texture(uTexture, vTexCoord);
-    vec3 finalColor = texel.rgb * illumination;
-    outColor = vec4(finalColor, texel.a);
+    vec3 colorTextura = texture(uTexture, vTexCoord).rgb;
+
+    if (uEmissive) {
+        // Sol emisivo: no recibe sombras direccionales
+        outColor = vec4(colorTextura, 1.0);
+    } else {
+        // Cuerpos no emisivos (Tierra): cálculo Lambert con luz ambiente
+        vec3 N = normalize(vNormal);
+        vec3 L = normalize(uLightDirection);
+        float difusa = max(dot(N, L), 0.0);
+        float ambiente = 0.15;
+        outColor = vec4(colorTextura * (ambiente + difusa), 1.0);
+    }
 }`;
 
 function compShader(gl, type, src) {
@@ -119,6 +125,7 @@ if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
     throw new Error("Error al enlazar programa:\n" + gl.getProgramInfoLog(prog));
 }
 
+// Configuración del VAO
 const vao = gl.createVertexArray();
 gl.bindVertexArray(vao);
 
@@ -139,61 +146,71 @@ const locTexCoord = gl.getAttribLocation(prog, "aTexCoord");
 gl.enableVertexAttribArray(locTexCoord);
 gl.vertexAttribPointer(locTexCoord, 2, gl.FLOAT, false, stride, 6 * Float32Array.BYTES_PER_ELEMENT);
 
-function crearTexturaProcedural(gl) {
-    const ancho = 8;
-    const alto = 4;
-    const data = new Uint8Array(ancho * alto * 4);
-
-    for (let y = 0; y < alto; y++) {
-        for (let x = 0; x < ancho; x++) {
-            const index = (y * ancho + x) * 4;
-            const esNaranja = (x + y) % 2 === 0;
-
-            if (esNaranja) {
-                data[index] = 245;     // R
-                data[index + 1] = 125; // G
-                data[index + 2] = 30;  // B
-                data[index + 3] = 255; // A
-            } else {
-                data[index] = 30;      // R
-                data[index + 1] = 120; // G
-                data[index + 2] = 220; // B
-                data[index + 3] = 255; // A
-            }
-        }
-    }
-
+// --- 3. Carga de Texturas Reales ---
+function cargarTextura(url) {
     const textura = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, textura);
 
+    // Píxel blanco temporal 1x1 [255, 255, 255, 255] mientras la imagen se descarga
+    const pixelBlanco = new Uint8Array([255, 255, 255, 255]);
     gl.texImage2D(
         gl.TEXTURE_2D,
         0,
         gl.RGBA,
-        ancho,
-        alto,
+        1,
+        1,
         0,
         gl.RGBA,
         gl.UNSIGNED_BYTE,
-        data
+        pixelBlanco
     );
-
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+    // Carga asíncrona de la imagen
+    const imagen = new Image();
+    imagen.onload = () => {
+        gl.bindTexture(gl.TEXTURE_2D, textura);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+        gl.texImage2D(
+            gl.TEXTURE_2D,
+            0,
+            gl.RGBA,
+            gl.RGBA,
+            gl.UNSIGNED_BYTE,
+            imagen
+        );
+        gl.generateMipmap(gl.TEXTURE_2D);
+
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    };
+    imagen.src = url;
 
     return textura;
 }
 
-const textura = crearTexturaProcedural(gl);
+const texturaSol = cargarTextura("texturas/sol.jpg");
+const texturaTierra = cargarTextura("texturas/tierra.jpg");
 
+// --- 4. Funciones Matemáticas (Matrices y Vectores) ---
 function matTrans4(tx, ty, tz) {
     return new Float32Array([
         1, 0, 0, 0,
         0, 1, 0, 0,
         0, 0, 1, 0,
         tx, ty, tz, 1
+    ]);
+}
+
+function matScale4(sx, sy, sz) {
+    return new Float32Array([
+        sx, 0, 0, 0,
+        0, sy, 0, 0,
+        0, 0, sz, 0,
+        0, 0, 0, 1
     ]);
 }
 
@@ -287,15 +304,16 @@ function matPersp(fovRad, aspect, near, far) {
     ]);
 }
 
+// --- 5. Configuración de Uniforms y Cámara ---
 gl.useProgram(prog);
-const locMat = gl.getUniformLocation(prog, "uModelMatrix");
+const locModel = gl.getUniformLocation(prog, "uModelMatrix");
 const locView = gl.getUniformLocation(prog, "uViewMatrix");
 const locProj = gl.getUniformLocation(prog, "uProjectionMatrix");
-const locLightDir = gl.getUniformLocation(prog, "uLightDirection");
-const locAmbient = gl.getUniformLocation(prog, "uAmbientStrength");
+const lightLoc = gl.getUniformLocation(prog, "uLightDirection");
 const locTexture = gl.getUniformLocation(prog, "uTexture");
+const locEmissive = gl.getUniformLocation(prog, "uEmissive");
 
-const eye = [0.0, 1.5, 4.5];
+const eye = [0.0, 3.0, 9.0];
 const target = [0.0, 0.0, 0.0];
 const up = [0.0, 1.0, 0.0];
 const viewMatrix = matLookAt(eye, target, up);
@@ -308,18 +326,26 @@ const projMatrix = matPersp(fovRad, aspect, near, far);
 
 gl.uniformMatrix4fv(locView, false, viewMatrix);
 gl.uniformMatrix4fv(locProj, false, projMatrix);
-gl.uniform3fv(locLightDir, [1.0, 0.7, 1.0]);
-gl.uniform1f(locAmbient, 0.20);
-
-gl.activeTexture(gl.TEXTURE0);
-gl.bindTexture(gl.TEXTURE_2D, textura);
+gl.uniform3f(lightLoc, -1.0, -0.3, -0.5);
 gl.uniform1i(locTexture, 0);
 
-let anguloX = 0.0;
-let anguloY = 0.0;
+// --- 6. Función Genérica de Dibujo ---
+function dibujarCuerpo(textura, modelMatrix, emisivo) {
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, textura);
+
+    gl.uniformMatrix4fv(locModel, false, modelMatrix);
+    gl.uniform1i(locEmissive, emisivo ? 1 : 0);
+
+    gl.drawElements(gl.TRIANGLES, esfera.indices.length, gl.UNSIGNED_SHORT, 0);
+}
+
+// --- 7. Bucle de Animación y Renderizado ---
+let giroSol = 0.0;
+let giroTierra = 0.0;
 let tiempoAnterior = 0.0;
-const velocidadX = 0.15;
-const velocidadY = 0.45;
+const velGiroSol = 0.35;
+const velGiroTierra = 0.95;
 
 function render(tiempoActual) {
     tiempoActual *= 0.001;
@@ -330,19 +356,27 @@ function render(tiempoActual) {
         deltaTime = 0.0;
     }
 
-    anguloX += velocidadX * deltaTime;
-    anguloY += velocidadY * deltaTime;
+    giroSol += velGiroSol * deltaTime;
+    giroTierra += velGiroTierra * deltaTime;
 
-    const Rx = matRotX(anguloX);
-    const Ry = matRotY(anguloY);
-    const M = multMat4(Ry, Rx);
-
+    // Limpieza de color y profundidad
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
+    // Enlazar el VAO de la esfera una sola vez por frame
+    gl.bindVertexArray(vao);
 
-    gl.uniformMatrix4fv(locMat, false, M);
-    gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
+    // Sol: escala de 1.35, rotación sobre su eje Y (giroSol), emisivo = true
+    const scaleSol = matScale4(1.35, 1.35, 1.35);
+    const rotSol = matRotY(giroSol);
+    const modelSol = multMat4(rotSol, scaleSol);
+    dibujarCuerpo(texturaSol, modelSol, true);
 
+    // Tierra: escala de 0.55, rotación sobre su eje Y (giroTierra), traslación X = 3.0, emisivo = false
+    const scaleTierra = matScale4(0.55, 0.55, 0.55);
+    const rotTierra = matRotY(giroTierra);
+    const transTierra = matTrans4(3.0, 0.0, 0.0);
+    const modelTierra = multMat4(transTierra, multMat4(rotTierra, scaleTierra));
+    dibujarCuerpo(texturaTierra, modelTierra, false);
 
     requestAnimationFrame(render);
 }

@@ -1,0 +1,1199 @@
+# 📖 Explicación LÍNEA POR LÍNEA — Paso 9: Esfera 3D + Lambert + Textura UV
+
+**Archivos:** [`index.html`](file:///c:/Users/HP/Documents/7mo%20SEMESTRE/COMPUTACI%C3%93N%20GR%C3%81FICA/UNIDAD%201/Trabajo%201/index.html) y [`js/main.js`](file:///c:/Users/HP/Documents/7mo%20SEMESTRE/COMPUTACI%C3%93N%20GR%C3%81FICA/UNIDAD%201/Trabajo%201/js/main.js)
+
+---
+
+## 🔑 Conceptos Previos de JavaScript que Necesitas
+
+Antes de leer el código, veamos las herramientas del lenguaje que usa este archivo:
+
+| Concepto JS | Explicación sencilla |
+|---|---|
+| `const x = 5;` | Crea una variable que **NO puedes reasignar**. Una vez que dices `const x = 5`, no puedes luego decir `x = 10`. |
+| `let x = 5;` | Crea una variable que **SÍ puedes reasignar**. Puedes decir `let x = 5;` y luego `x = 10;`. |
+| `function nombre(param1, param2) { ... }` | Define una **función reutilizable**. Los parámetros son datos de entrada. La función puede devolver algo con `return`. |
+| `const arr = [];` | Crea un **arreglo vacío** (lista ordenada de elementos). |
+| `arr.push(1, 2, 3);` | **Agrega** los valores `1`, `2`, `3` al final del arreglo. |
+| `for (let i = 0; i < 10; i++) { ... }` | **Bucle `for`**: `i` empieza en `0`, el cuerpo se repite mientras `i < 10`, y `i++` suma 1 a `i` al final de cada vuelta. |
+| `i <= 10` | "`i` menor **o igual** a `10`". Incluye el 10. Diferente a `i < 10` que excluye el 10. |
+| `i++` y `++i` | Ambos suman 1 a `i`. `i++` devuelve el valor antes de sumar; `++i` devuelve el valor después. En un `for` no hay diferencia práctica. |
+| `const obj = { a: 1, b: 2 };` | Crea un **objeto** (como un diccionario). Accedes con `obj.a` → `1`. |
+| `new Float32Array([1,2,3])` | Crea un **arreglo tipado** de números decimales de 32 bits. La GPU necesita datos en formato binario exacto; los arreglos tipados garantizan eso. |
+| `new Uint16Array([...])` | Arreglo tipado de enteros sin signo de 16 bits (rango 0–65535). |
+| `new Uint8Array([...])` | Arreglo tipado de enteros sin signo de 8 bits (rango 0–255). |
+| `` `texto ${variable}` `` | **Template literal**: cadena de texto que puede abarcar múltiples líneas y permite interpolar variables con `${}`. |
+| `Math.PI` | La constante π ≈ 3.14159… |
+| `Math.sin(x)`, `Math.cos(x)` | Funciones trigonométricas. Reciben el ángulo en **radianes**. |
+| `Math.tan(x)` | Tangente trigonométrica. |
+| `Math.hypot(a,b,c)` | Calcula $\sqrt{a^2 + b^2 + c^2}$. |
+| `if (!condicion)` | El `!` **niega** la condición. Si `gl` es `null`, `!gl` es `true`. |
+| `throw new Error("msg")` | **Lanza un error** y detiene la ejecución del programa. |
+| `a % b` | **Operador módulo**: el residuo de dividir `a` entre `b`. Ej: `7 % 2 = 1`, `6 % 2 = 0`. |
+| `===` | Comparación estricta (compara valor **Y** tipo). `0 === 0` es `true`; `"0" === 0` es `false`. |
+| `arr.length` | Propiedad que indica cuántos elementos tiene un arreglo. |
+| `requestAnimationFrame(fn)` | Le pide al navegador que llame a `fn` justo antes del próximo refresco de pantalla (~60 veces/seg). |
+
+---
+
+## 1. 🗺️ Mapa Conceptual y Flujo del Pipeline
+
+```
+╔══════════════════════════════════════════════════════════════════════════╗
+║                    CPU (JavaScript en main.js)                         ║
+╠══════════════════════════════════════════════════════════════════════════╣
+║                                                                        ║
+║  ┌─────────────────────────────────────────────────────────────┐        ║
+║  │  PASO 1: crearEsfera(1.0, 32, 48)                          │        ║
+║  │  • Dos bucles for anidados (latitud × longitud)             │        ║
+║  │  • Genera por cada vértice: X,Y,Z, NX,NY,NZ, U,V           │        ║
+║  │  • Genera índices para triángulos                           │        ║
+║  │  • Resultado: Float32Array (vértices) + Uint16Array (índ.)  │        ║
+║  └────────────────────┬────────────────────────────────────────┘        ║
+║                       │                                                ║
+║                       ▼                                                ║
+║  ┌─────────────────────────────────────────────────────────────┐        ║
+║  │  PASO 2: Transferir datos a la GPU (VRAM)                   │        ║
+║  │  • gl.bufferData(ARRAY_BUFFER, vertices)     → VBO          │        ║
+║  │  • gl.bufferData(ELEMENT_ARRAY_BUFFER, ind.) → IBO          │        ║
+║  │  • gl.texImage2D(...)                        → Textura      │        ║
+║  └────────────────────┬────────────────────────────────────────┘        ║
+║                       │                                                ║
+║                       ▼                                                ║
+║  ┌─────────────────────────────────────────────────────────────┐        ║
+║  │  PASO 3: Compilar Shaders + Crear Programa GPU              │        ║
+║  │  • compShader() → VERTEX_SHADER y FRAGMENT_SHADER           │        ║
+║  │  • gl.linkProgram() → Ejecutable para la GPU                │        ║
+║  └────────────────────┬────────────────────────────────────────┘        ║
+║                       │                                                ║
+║                       ▼                                                ║
+║  ┌─────────────────────────────────────────────────────────────┐        ║
+║  │  PASO 4: Configurar VAO (memorizar layout del buffer)       │        ║
+║  │  • vertexAttribPointer: stride=32 bytes                     │        ║
+║  │  • Offset 0→posición, 12→normal, 24→UV                     │        ║
+║  └────────────────────┬────────────────────────────────────────┘        ║
+║                       │                                                ║
+║                       ▼                                                ║
+║  ┌─────────────────────────────────────────────────────────────┐        ║
+║  │  PASO 5: Render Loop (requestAnimationFrame)                │        ║
+║  │  POR CADA CUADRO:                                           │        ║
+║  │    • Calcula deltaTime                                      │        ║
+║  │    • Actualiza ángulos de rotación                           │        ║
+║  │    • Construye Matriz de Modelo M = Ry × Rx                 │        ║
+║  │    • Envía Uniforms (M, V, P, luz, textura)                 │        ║
+║  │    • gl.drawElements() ← ¡DISPARA LA GPU!                  │        ║
+║  └────────────────────┬────────────────────────────────────────┘        ║
+║                       │                                                ║
+╠═══════════════════════╪════════════════════════════════════════════════╣
+║                       ▼          GPU (Hardware Gráfico)                ║
+╠══════════════════════════════════════════════════════════════════════════╣
+║                                                                        ║
+║  ┌──────────────────────────────────────────────────┐                  ║
+║  │ ETAPA A: Vertex Puller (Input Assembler)         │                  ║
+║  │ Lee 32 bytes por vértice del VBO según el IBO.   │                  ║
+║  └──────────────────┬───────────────────────────────┘                  ║
+║                     ▼                                                  ║
+║  ┌──────────────────────────────────────────────────┐                  ║
+║  │ ETAPA B: Vertex Shader (se ejecuta 1× por vért.)│                  ║
+║  │ • gl_Position = P × V × M × posición             │                  ║
+║  │ • vNormal = normalize(mat3(M) × normal)           │                  ║
+║  │ • vTexCoord = aTexCoord (pasa las UV)             │                  ║
+║  └──────────────────┬───────────────────────────────┘                  ║
+║                     ▼                                                  ║
+║  ┌──────────────────────────────────────────────────┐                  ║
+║  │ ETAPA C: Rasterizador                            │                  ║
+║  │ Convierte triángulos → fragmentos (candidatos    │                  ║
+║  │ a píxel). Interpola vNormal y vTexCoord           │                  ║
+║  │ suavemente entre los 3 vértices del triángulo.    │                  ║
+║  └──────────────────┬───────────────────────────────┘                  ║
+║                     ▼                                                  ║
+║  ┌──────────────────────────────────────────────────┐                  ║
+║  │ ETAPA D: Fragment Shader (1× por fragmento)      │                  ║
+║  │ • Muestrea textura → texel                        │                  ║
+║  │ • Calcula Lambert: dot(N, L)                      │                  ║
+║  │ • color = texel × iluminación                     │                  ║
+║  └──────────────────┬───────────────────────────────┘                  ║
+║                     ▼                                                  ║
+║  ┌──────────────────────────────────────────────────┐                  ║
+║  │ ETAPA E: Depth Test (Z-Buffer)                   │                  ║
+║  │ ¿Este fragmento está más cerca que el anterior?   │                  ║
+║  │ SÍ → escribe al framebuffer. NO → descarta.       │                  ║
+║  └──────────────────┬───────────────────────────────┘                  ║
+║                     ▼                                                  ║
+║            ┌──────────────┐                                            ║
+║            │  PANTALLA 🖥️ │                                            ║
+║            └──────────────┘                                            ║
+╚══════════════════════════════════════════════════════════════════════════╝
+```
+
+---
+
+## 2. 📝 Desglose LÍNEA POR LÍNEA
+
+---
+
+### BLOQUE 1: Inicialización del Contexto (Líneas 1–7)
+
+---
+
+#### Línea 1
+```javascript
+const canvas = document.getElementById("glCanvas");
+```
+- **`document`**: Es el objeto global que representa todo el HTML cargado en la página.
+- **`.getElementById("glCanvas")`**: Busca en el HTML un elemento que tenga `id="glCanvas"`. En nuestro [`index.html`](file:///c:/Users/HP/Documents/7mo%20SEMESTRE/COMPUTACI%C3%93N%20GR%C3%81FICA/UNIDAD%201/Trabajo%201/index.html#L25), eso es `<canvas id="glCanvas" width="900" height="600">`.
+- **`const canvas`**: Guarda una referencia a ese elemento del DOM en la variable `canvas`. Es como un "control remoto" para manipular el lienzo.
+
+> **Analogía:** Imagina que `document` es el edificio de la universidad, `getElementById` es ir a buscar el aula "glCanvas", y `canvas` es la llave que te permite entrar y dibujar en el pizarrón.
+
+---
+
+#### Línea 2
+```javascript
+const gl = canvas.getContext("webgl2");
+```
+- **`canvas.getContext("webgl2")`**: Le pide al navegador que cree un **contexto de renderizado WebGL2** asociado a este canvas.
+- Un "contexto" es como una **caja de herramientas con acceso directo a la GPU**. A partir de ahora, todo lo que hagamos con `gl.` le habla a la tarjeta gráfica.
+- Si el navegador soporta WebGL2, `gl` será un objeto con cientos de métodos (`gl.createBuffer`, `gl.drawElements`, etc.). Si no lo soporta, `gl` será `null`.
+
+---
+
+#### Línea 3
+```javascript
+if (!gl) throw new Error("WebGL2 no está disponible en este navegador.");
+```
+- **`if (!gl)`**: El `!` niega. Si `gl` es `null` (WebGL2 no está disponible), `!null` es `true`, entonces entra al `if`.
+- **`throw new Error(...)`**: Lanza una excepción que detiene el programa inmediatamente y muestra el mensaje de error en la consola del navegador.
+- **Propósito**: Protección para navegadores antiguos que no soporten WebGL2.
+
+---
+
+#### Línea 5
+```javascript
+gl.viewport(0, 0, canvas.width, canvas.height);
+```
+- **`gl.viewport(x, y, ancho, alto)`**: Define el **rectángulo de la pantalla donde se dibujarán los gráficos**.
+- Los parámetros `(0, 0)` son la esquina inferior izquierda.
+- `canvas.width` = 900, `canvas.height` = 600 (los atributos del HTML).
+- **¿Qué hace internamente?** La GPU trabaja en "coordenadas normalizadas" (NDC) donde todo va de $-1$ a $+1$. El viewport le dice a la GPU: "transforma ese rango $[-1,+1]$ al rango de píxeles $[0, 900] × [0, 600]$".
+
+---
+
+#### Línea 6
+```javascript
+gl.clearColor(0.0, 0.0, 0.0, 1.0);
+```
+- **`gl.clearColor(R, G, B, A)`**: Establece el **color de fondo** que se usará al limpiar la pantalla.
+- Los valores van de `0.0` a `1.0` (no de 0 a 255).
+- `(0.0, 0.0, 0.0, 1.0)` = negro puro, completamente opaco.
+- Esto **NO** limpia la pantalla todavía; solo guarda el color para cuando se llame a `gl.clear(...)`.
+
+---
+
+#### Línea 7
+```javascript
+gl.enable(gl.DEPTH_TEST);
+```
+- **`gl.enable(...)`**: Activa una funcionalidad del hardware de la GPU.
+- **`gl.DEPTH_TEST`**: Activa la **prueba de profundidad (Z-buffer)**.
+- **¿Qué es el Z-buffer?** Es un segundo "lienzo invisible" del mismo tamaño que la pantalla (900×600 valores), donde cada celda guarda la distancia del objeto más cercano a la cámara.
+- **¿Para qué sirve?** Sin Z-buffer, si dibujas primero un objeto lejano y luego uno cercano, el cercano tapa al lejano (correcto). Pero si dibujas primero el cercano y luego el lejano, ¡el lejano tapa al cercano! (incorrecto). Con el Z-buffer, **no importa el orden**: la GPU siempre compara distancias y pinta solo lo que está más cerca.
+
+---
+
+### BLOQUE 2: Generación Paramétrica de la Esfera (Líneas 9–47)
+
+---
+
+#### Línea 9
+```javascript
+function crearEsfera(radio, segmentosLatitud, segmentosLongitud) {
+```
+- **`function crearEsfera(...)`**: Declara una función llamada `crearEsfera` que recibe 3 parámetros:
+  - `radio`: El tamaño de la esfera (en este programa será `1.0`).
+  - `segmentosLatitud`: Cuántas "rebanadas horizontales" (como paralelos de la Tierra). Será `32`.
+  - `segmentosLongitud`: Cuántas "rebanadas verticales" (como meridianos). Será `48`.
+- Cuantos más segmentos, más suave se ve la esfera. Con pocos segmentos se vería como un poliedro facetado.
+
+---
+
+#### Líneas 10–11
+```javascript
+    const vertices = [];
+    const indices = [];
+```
+- Crea **dos arreglos vacíos**:
+  - `vertices`: Aquí se irán acumulando los datos de cada vértice (posición + normal + UV). Es como una lista que irá creciendo.
+  - `indices`: Aquí se irán acumulando los números que definen qué vértices forman cada triángulo.
+
+---
+
+#### Línea 13 — PRIMER BUCLE (latitud)
+```javascript
+    for (let lat = 0; lat <= segmentosLatitud; lat++) {
+```
+- **`for`**: Inicia un bucle.
+- **`let lat = 0`**: Crea una variable `lat` que empieza en `0`. Representa la "fila" actual de la esfera (de polo norte a polo sur).
+- **`lat <= segmentosLatitud`**: El bucle continúa mientras `lat` sea menor o igual a `32`. Entonces `lat` toma valores: `0, 1, 2, ..., 32` → son **33 filas** de vértices (para cerrar la esfera).
+- **`lat++`**: Al final de cada vuelta, suma 1 a `lat`.
+- **¿Por qué `<=` y no `<`?** Si usáramos `<`, tendríamos filas `0..31` (32 filas). Pero para cerrar la esfera necesitamos que la última fila comparta posiciones con la primera en el polo; con `<=` tenemos 33 filas, lo que permite que la fila 32 cubra exactamente el polo sur.
+
+---
+
+#### Línea 14
+```javascript
+        const v = lat / segmentosLatitud;
+```
+- Calcula un valor **normalizado** `v` entre `0.0` y `1.0`.
+- Cuando `lat = 0`: `v = 0/32 = 0.0` (polo norte).
+- Cuando `lat = 16`: `v = 16/32 = 0.5` (ecuador).
+- Cuando `lat = 32`: `v = 32/32 = 1.0` (polo sur).
+- Este valor `v` sirve tanto como coordenada de textura vertical como para calcular el ángulo $\phi$.
+
+---
+
+#### Línea 15
+```javascript
+        const phi = v * Math.PI;
+```
+- **$\phi$ (phi)** es el ángulo de **latitud** (ángulo polar o cenital).
+- `v` va de `0` a `1`, así que `phi` va de `0` a $\pi$ (de 0° a 180°).
+  - `phi = 0` → polo norte (+Y).
+  - `phi = π/2` → ecuador.
+  - `phi = π` → polo sur (−Y).
+- Usamos radianes porque `Math.sin()` y `Math.cos()` esperan radianes, no grados.
+
+---
+
+#### Línea 17 — SEGUNDO BUCLE (longitud, anidado dentro del primero)
+```javascript
+        for (let lon = 0; lon <= segmentosLongitud; lon++) {
+```
+- **Bucle anidado**: Por **cada fila de latitud**, este bucle recorre todas las **columnas de longitud**.
+- `lon` va de `0` a `48` (49 columnas). La columna 0 y la columna 48 están en la misma posición angular (vuelta completa de 360°), pero necesitan ser vértices separados para que las coordenadas de textura $U=0$ y $U=1$ sean distintas.
+- **Total de vértices**: $33 \times 49 = 1617$ vértices.
+
+---
+
+#### Línea 18
+```javascript
+            const u = lon / segmentosLongitud;
+```
+- Valor normalizado horizontal: `u` va de `0.0` a `1.0`.
+- Cuando `lon = 0`: `u = 0.0` (inicio de la vuelta).
+- Cuando `lon = 48`: `u = 48/48 = 1.0` (vuelta completa).
+
+---
+
+#### Línea 19
+```javascript
+            const theta = u * Math.PI * 2;
+```
+- **$\theta$ (theta)** es el ángulo de **longitud** (ángulo azimutal).
+- `u` va de `0` a `1`, así que `theta` va de `0` a $2\pi$ (de 0° a 360°).
+- Recorre toda la circunferencia alrededor del eje Y.
+
+---
+
+#### Líneas 21–23 — CÁLCULO DE LA NORMAL UNITARIA
+```javascript
+            const nx = Math.sin(phi) * Math.cos(theta);
+            const ny = Math.cos(phi);
+            const nz = Math.sin(phi) * Math.sin(theta);
+```
+- Estas son las **fórmulas de conversión de coordenadas esféricas a cartesianas** para un punto sobre una esfera unitaria (radio = 1):
+
+$$n_x = \sin(\phi) \cdot \cos(\theta)$$
+$$n_y = \cos(\phi)$$
+$$n_z = \sin(\phi) \cdot \sin(\theta)$$
+
+- **¿Cómo funciona geométricamente?**
+  - `sin(phi)` determina el radio del "anillo" horizontal a esa latitud. En el polo norte ($\phi=0$), `sin(0)=0` → el anillo tiene radio 0 (es un punto). En el ecuador ($\phi=\pi/2$), `sin(π/2)=1` → el anillo tiene radio máximo.
+  - `cos(phi)` da la altura Y. En el polo norte, `cos(0)=1` → arriba. En el ecuador, `cos(π/2)=0` → en el medio. En el polo sur, `cos(π)=−1` → abajo.
+  - `cos(theta)` y `sin(theta)` giran el punto alrededor del eje Y a lo largo de ese anillo.
+- **¿Por qué son las normales?** En una esfera centrada en el origen, el vector que apunta desde el centro `(0,0,0)` hacia cualquier punto de la superficie es perpendicular a la superficie en ese punto. Ese vector, normalizado a longitud 1, es exactamente $(nx, ny, nz)$.
+
+> **Verificación matemática:** $nx^2 + ny^2 + nz^2 = \sin^2\phi\cos^2\theta + \cos^2\phi + \sin^2\phi\sin^2\theta = \sin^2\phi(\cos^2\theta+\sin^2\theta) + \cos^2\phi = \sin^2\phi + \cos^2\phi = 1$. ✅
+
+---
+
+#### Líneas 25–27 — POSICIÓN DEL VÉRTICE
+```javascript
+            const x = radio * nx;
+            const y = radio * ny;
+            const z = radio * nz;
+```
+- La posición del vértice es simplemente la **normal multiplicada por el radio**.
+- Si `radio = 1.0`, entonces `x = nx`, `y = ny`, `z = nz` (la posición y la normal son idénticas).
+- Si `radio = 2.0`, el vértice estaría al doble de distancia del centro, pero la normal seguiría apuntando en la misma dirección.
+
+---
+
+#### Línea 29 — EMPAQUETAR TODO EN EL ARREGLO
+```javascript
+            vertices.push(x, y, z, nx, ny, nz, u, 1.0 - v);
+```
+- **`vertices.push(...)`**: Agrega 8 números al final del arreglo `vertices`.
+- **Orden**: `[posX, posY, posZ, normalX, normalY, normalZ, texU, texV]` — esto es lo que se llama un **buffer intercalado (interleaved)**: todos los datos de un vértice están juntos.
+- **`1.0 - v`**: ¡INVERSIÓN DE LA V!
+  - En WebGL, el origen de las texturas `(U=0, V=0)` está en la **esquina inferior izquierda**.
+  - Pero nuestro bucle empieza en el polo norte donde `v = 0`. Si pasáramos `v` directamente, el polo norte tendría `V = 0` (parte inferior de la textura), y la textura se vería al revés.
+  - Al escribir `1.0 - v`, el polo norte tiene `V = 1.0` (parte superior de la textura) ✅.
+
+---
+
+#### Línea 30–31
+```javascript
+        }
+    }
+```
+- Cierra el bucle interno (`lon`) y el bucle externo (`lat`).
+- Al terminar estos dos bucles, `vertices` tiene $33 \times 49 \times 8 = 12{,}936$ números flotantes.
+
+---
+
+#### Líneas 33–41 — CONSTRUCCIÓN DE TRIÁNGULOS (ÍNDICES)
+```javascript
+    for (let lat = 0; lat < segmentosLatitud; lat++) {
+        for (let lon = 0; lon < segmentosLongitud; lon++) {
+            const p1 = lat * (segmentosLongitud + 1) + lon;
+            const p2 = p1 + (segmentosLongitud + 1);
+
+            indices.push(p1, p2, p1 + 1);
+            indices.push(p1 + 1, p2, p2 + 1);
+        }
+    }
+```
+
+- **¡ATENCIÓN!** Ahora usa `<` en vez de `<=`. ¿Por qué? Porque estamos creando **celdas** entre filas/columnas adyacentes. Con 33 filas de vértices, hay 32 franjas de celdas; con 49 columnas, hay 48 celdas por franja.
+
+- **Línea 35: `const p1 = lat * (segmentosLongitud + 1) + lon;`**
+  - Los vértices están almacenados linealmente en `vertices`. Para encontrar el índice del vértice en la fila `lat`, columna `lon`, usamos esta fórmula.
+  - Cada fila tiene `segmentosLongitud + 1 = 49` vértices.
+  - Ejemplo: fila `lat=2`, columna `lon=5` → `p1 = 2 × 49 + 5 = 103`. El vértice 103 en el arreglo.
+
+- **Línea 36: `const p2 = p1 + (segmentosLongitud + 1);`**
+  - `p2` es el vértice que está **justo debajo** de `p1` (una fila más al sur).
+  - Sumarle 49 salta exactamente una fila completa.
+
+- **Visualización de los 4 vértices de una celda:**
+  ```
+  p1 -------- p1+1      (fila lat)
+  |  ╲          |
+  |    ╲        |
+  |      ╲      |
+  |        ╲    |
+  |          ╲  |
+  p2 -------- p2+1      (fila lat+1)
+  ```
+
+- **Línea 38: `indices.push(p1, p2, p1 + 1);`**
+  - Primer triángulo: △(p1, p2, p1+1) → triángulo inferior izquierdo.
+
+- **Línea 39: `indices.push(p1 + 1, p2, p2 + 1);`**
+  - Segundo triángulo: △(p1+1, p2, p2+1) → triángulo superior derecho.
+
+- Juntos, estos dos triángulos forman el cuadrilátero completo de esa celda.
+- Orden **antihorario (CCW)** visto desde fuera → las caras apuntan hacia afuera de la esfera.
+
+---
+
+#### Líneas 43–47 — RETORNO
+```javascript
+    return {
+        vertices: new Float32Array(vertices),
+        indices: new Uint16Array(indices)
+    };
+}
+```
+- **`return { ... }`**: Devuelve un **objeto** con dos propiedades.
+- **`new Float32Array(vertices)`**: Convierte el arreglo normal de JS `[]` a un arreglo tipado de 32 bits. La GPU necesita datos binarios con formato exacto.
+- **`new Uint16Array(indices)`**: Convierte los índices a enteros sin signo de 16 bits (máximo valor: 65535). Nuestros 1617 vértices caben en 16 bits.
+
+---
+
+### BLOQUE 2B: Invocación y Subida a GPU (Líneas 49–59)
+
+---
+
+#### Línea 49
+```javascript
+const esfera = crearEsfera(1.0, 32, 48);
+```
+- Llama a la función con radio=1.0, 32 latitudes, 48 longitudes.
+- `esfera` ahora es un objeto con `esfera.vertices` (Float32Array) y `esfera.indices` (Uint16Array).
+
+---
+
+#### Líneas 50–51
+```javascript
+const vertices = esfera.vertices;
+const indices = esfera.indices;
+```
+- Extrae las dos propiedades del objeto a variables independientes para usarlas más cómodamente.
+
+---
+
+#### Líneas 53–55 — BUFFER DE VÉRTICES (VBO)
+```javascript
+const vBuffer = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, vBuffer);
+gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+```
+- **Línea 53: `gl.createBuffer()`**: Le pide a la GPU que reserve un "espacio vacío" en su memoria (VRAM) y devuelve un identificador (como un número de casillero).
+- **Línea 54: `gl.bindBuffer(gl.ARRAY_BUFFER, vBuffer)`**: "Conecta" el buffer `vBuffer` al punto de enlace `ARRAY_BUFFER`. Es como decir: "a partir de ahora, cuando diga `ARRAY_BUFFER`, me refiero a `vBuffer`".
+- **Línea 55: `gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW)`**:
+  - Copia los datos del arreglo `vertices` **desde la RAM de la CPU hacia la VRAM de la GPU** (viaje por el bus PCIe).
+  - `gl.STATIC_DRAW` es una pista para la GPU: "estos datos no van a cambiar; optimiza su almacenamiento para lectura rápida".
+
+---
+
+#### Líneas 57–59 — BUFFER DE ÍNDICES (IBO / EBO)
+```javascript
+const iBuffer = gl.createBuffer();
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, iBuffer);
+gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+```
+- Exactamente lo mismo, pero para los **índices**.
+- **`gl.ELEMENT_ARRAY_BUFFER`**: Punto de enlace especial para buffers de índices. La GPU sabe que este buffer contiene enteros que apuntan a vértices en el otro buffer.
+
+---
+
+### BLOQUE 3: Shaders GLSL (Líneas 61–99)
+
+---
+
+#### Líneas 61–77 — VERTEX SHADER (código GLSL dentro de un string JS)
+```glsl
+#version 300 es
+in vec3 aPosition;
+in vec3 aNormal;
+in vec2 aTexCoord;
+
+uniform mat4 uModelMatrix;
+uniform mat4 uViewMatrix;
+uniform mat4 uProjectionMatrix;
+
+out vec3 vNormal;
+out vec2 vTexCoord;
+
+void main() {
+    gl_Position = uProjectionMatrix * uViewMatrix * uModelMatrix * vec4(aPosition, 1.0);
+    vNormal = normalize(mat3(uModelMatrix) * aNormal);
+    vTexCoord = aTexCoord;
+}
+```
+
+**Línea por línea del GLSL:**
+
+| Línea GLSL | Explicación |
+|---|---|
+| `#version 300 es` | Dice al compilador de la GPU: "este shader usa la versión GLSL ES 3.00" (WebGL2). Debe ser la primera línea, sin espacios antes. |
+| `in vec3 aPosition;` | **Entrada por vértice**: un vector de 3 floats (X,Y,Z). El `in` significa que este dato viene del buffer (VBO). La `a` es convención: "attribute". |
+| `in vec3 aNormal;` | Entrada por vértice: la normal (NX,NY,NZ). |
+| `in vec2 aTexCoord;` | Entrada por vértice: coordenadas de textura (U,V). Solo 2 componentes. |
+| `uniform mat4 uModelMatrix;` | Dato **uniforme** (igual para TODOS los vértices de este draw call): la matriz de Modelo 4×4. Transforma del espacio local al espacio del mundo. |
+| `uniform mat4 uViewMatrix;` | Matriz de Vista: transforma del espacio del mundo al espacio de la cámara. |
+| `uniform mat4 uProjectionMatrix;` | Matriz de Proyección: aplica la perspectiva (cosas lejanas se ven más pequeñas). |
+| `out vec3 vNormal;` | **Salida** hacia el fragment shader. El rasterizador la interpolará automáticamente entre los 3 vértices de cada triángulo. |
+| `out vec2 vTexCoord;` | Salida de coordenadas UV hacia el fragment shader. |
+| `gl_Position = P * V * M * vec4(aPosition, 1.0);` | Multiplica la posición por las 3 matrices en orden. `vec4(aPosition, 1.0)` convierte el vec3 en vec4 añadiendo `w=1.0` (necesario para traslaciones). El resultado va a `gl_Position`, una variable especial que la GPU usa para saber dónde colocar el vértice en pantalla. |
+| `vNormal = normalize(mat3(uModelMatrix) * aNormal);` | `mat3(uModelMatrix)` extrae las 3×3 superiores (rotación+escala, sin traslación). Multiplica la normal por esta submatriz para rotarla al espacio del mundo. `normalize(...)` la vuelve a hacer unitaria (longitud=1). |
+| `vTexCoord = aTexCoord;` | Simplemente pasa las coordenadas UV al fragment shader sin modificarlas. |
+
+---
+
+#### Líneas 79–99 — FRAGMENT SHADER
+```glsl
+#version 300 es
+precision highp float;
+
+in vec3 vNormal;
+in vec2 vTexCoord;
+
+uniform vec3 uLightDirection;
+uniform float uAmbientStrength;
+uniform sampler2D uTexture;
+
+out vec4 outColor;
+
+void main() {
+    vec3 N = normalize(vNormal);
+    vec3 L = normalize(uLightDirection);
+    float diffuse = max(dot(N, L), 0.0);
+    float illumination = uAmbientStrength + (1.0 - uAmbientStrength) * diffuse;
+    vec4 texel = texture(uTexture, vTexCoord);
+    vec3 finalColor = texel.rgb * illumination;
+    outColor = vec4(finalColor, texel.a);
+}
+```
+
+| Línea GLSL | Explicación |
+|---|---|
+| `precision highp float;` | Obliga a la GPU a usar floats de 32 bits de alta precisión. Sin esto, algunos GPUs móviles usarían 16 bits y habría errores visuales. |
+| `in vec3 vNormal;` | Recibe la normal interpolada desde el vertex shader. Ahora `in` significa "viene de la etapa anterior". |
+| `in vec2 vTexCoord;` | Recibe las coordenadas UV interpoladas. |
+| `uniform vec3 uLightDirection;` | Dirección de la luz (igual para todos los fragmentos). |
+| `uniform float uAmbientStrength;` | Fuerza de la luz ambiental (un número entre 0 y 1). |
+| `uniform sampler2D uTexture;` | Un "muestreador de textura 2D". No es un dato normal; es un identificador que la GPU usa para acceder a la textura en su memoria. |
+| `out vec4 outColor;` | El color final del píxel (RGBA). En WebGL2, esta salida se escribe al framebuffer. |
+| `vec3 N = normalize(vNormal);` | Re-normaliza la normal. Después de la interpolación, su longitud puede ya no ser exactamente 1.0. |
+| `vec3 L = normalize(uLightDirection);` | Normaliza la dirección de la luz por seguridad. |
+| `float diffuse = max(dot(N, L), 0.0);` | **Ley de Lambert**: el brillo difuso es el coseno del ángulo entre la normal y la luz. `dot(N,L)` calcula el producto punto = $\cos(\alpha)$. `max(..., 0.0)` evita valores negativos (caras que dan la espalda a la luz). |
+| `float illumination = uAmbientStrength + (1.0 - uAmbientStrength) * diffuse;` | Combina luz ambiental + difusa. Si `ambient=0.2` y `diffuse=0.0` (sombra total), `illumination = 0.2` (no completamente oscuro). Si `diffuse=1.0` (luz directa), `illumination = 0.2 + 0.8×1.0 = 1.0`. |
+| `vec4 texel = texture(uTexture, vTexCoord);` | Lee el color de la textura en las coordenadas (U,V) interpoladas. Devuelve un vec4 (R,G,B,A). |
+| `vec3 finalColor = texel.rgb * illumination;` | Multiplica el color de la textura por el factor de iluminación. Las zonas oscuras se atenúan; las iluminadas conservan su color. |
+| `outColor = vec4(finalColor, texel.a);` | Construye el color final con la transparencia original de la textura. |
+
+---
+
+### BLOQUE 4: Compilación y Enlace (Líneas 101–120)
+
+---
+
+#### Líneas 101–109 — FUNCIÓN DE COMPILACIÓN
+```javascript
+function compShader(gl, type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+        throw new Error("Error al compilar shader:\n" + gl.getShaderInfoLog(s));
+    }
+    return s;
+}
+```
+
+| Línea | Qué hace |
+|---|---|
+| `function compShader(gl, type, src)` | Función reutilizable. `gl` = contexto WebGL, `type` = tipo de shader, `src` = código fuente GLSL como string. |
+| `gl.createShader(type)` | Crea un **contenedor vacío** para un shader en la GPU. `type` será `gl.VERTEX_SHADER` o `gl.FRAGMENT_SHADER`. |
+| `gl.shaderSource(s, src)` | Copia el texto del código GLSL dentro de ese contenedor. |
+| `gl.compileShader(s)` | Le pide al **compilador de la GPU** que traduzca el código GLSL a **código máquina binario** específico para esa tarjeta gráfica. |
+| `gl.getShaderParameter(s, gl.COMPILE_STATUS)` | Pregunta: "¿la compilación tuvo éxito?" Devuelve `true` o `false`. |
+| `gl.getShaderInfoLog(s)` | Si hubo error, extrae el mensaje de diagnóstico (ej: "ERROR: variable no declarada en línea 5"). |
+| `return s;` | Devuelve el shader compilado para usarlo después. |
+
+---
+
+#### Líneas 111–112
+```javascript
+const vShader = compShader(gl, gl.VERTEX_SHADER, vSource);
+const fShader = compShader(gl, gl.FRAGMENT_SHADER, fSource);
+```
+- Compila los dos shaders: el de vértices y el de fragmentos.
+
+---
+
+#### Líneas 114–120 — PROGRAMA GPU
+```javascript
+const prog = gl.createProgram();
+gl.attachShader(prog, vShader);
+gl.attachShader(prog, fShader);
+gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    throw new Error("Error al enlazar programa:\n" + gl.getProgramInfoLog(prog));
+}
+```
+
+| Línea | Qué hace |
+|---|---|
+| `gl.createProgram()` | Crea un **programa** (contenedor que unirá ambos shaders en un ejecutable). |
+| `gl.attachShader(prog, vShader)` | Adjunta el vertex shader al programa. |
+| `gl.attachShader(prog, fShader)` | Adjunta el fragment shader al programa. |
+| `gl.linkProgram(prog)` | **Enlaza** los dos shaders: verifica que las salidas `out` del vertex shader coincidan con las entradas `in` del fragment shader (por nombre y tipo). Genera el ejecutable final. |
+| Verificación de `LINK_STATUS` | Igual que con la compilación: si falla, lanza error con el diagnóstico. |
+
+---
+
+### BLOQUE 5: Configuración del VAO (Líneas 122–140)
+
+---
+
+#### Líneas 122–123
+```javascript
+const vao = gl.createVertexArray();
+gl.bindVertexArray(vao);
+```
+- **VAO (Vertex Array Object)**: Es como una "fotografía" de toda la configuración de cómo se leen los buffers. Una vez configurado, con solo hacer `gl.bindVertexArray(vao)` se restaura toda la configuración al instante.
+- `gl.createVertexArray()`: Crea el VAO.
+- `gl.bindVertexArray(vao)`: Lo activa. A partir de ahora, todo lo que configuremos (buffers, punteros de atributos) quedará grabado dentro de este VAO.
+
+---
+
+#### Líneas 125–126
+```javascript
+gl.bindBuffer(gl.ARRAY_BUFFER, vBuffer);
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, iBuffer);
+```
+- Reconecta los buffers al VAO activo.
+
+---
+
+#### Línea 128
+```javascript
+const stride = 8 * Float32Array.BYTES_PER_ELEMENT;
+```
+- **`Float32Array.BYTES_PER_ELEMENT`** = `4` (un float de 32 bits ocupa 4 bytes).
+- **`stride`** = 8 × 4 = **32 bytes**. Es la distancia en bytes entre el inicio de un vértice y el inicio del siguiente.
+- Recuerda: cada vértice tiene 8 números: `[x, y, z, nx, ny, nz, u, v]` × 4 bytes cada uno = 32 bytes.
+
+**Mapa de memoria de UN vértice (32 bytes):**
+```
+Byte:  0  1  2  3  4  5  6  7  8  9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31
+      [--- X ---][--- Y ---][--- Z ---][-- NX ---][-- NY ---][-- NZ ---][--- U ---][--- V ---]
+      |<--------- aPosition --------->||<---------- aNormal ---------->||<--- aTexCoord ---->|
+      |     offset = 0 bytes          ||    offset = 12 bytes          ||  offset = 24 bytes |
+```
+
+---
+
+#### Líneas 130–132 — ATRIBUTO `aPosition`
+```javascript
+const locPos = gl.getAttribLocation(prog, "aPosition");
+gl.enableVertexAttribArray(locPos);
+gl.vertexAttribPointer(locPos, 3, gl.FLOAT, false, stride, 0);
+```
+| Línea | Qué hace |
+|---|---|
+| `gl.getAttribLocation(prog, "aPosition")` | Pregunta al programa: "¿qué número de ranura tiene el atributo `aPosition` en el shader?". Devuelve un entero (ej: `0`). |
+| `gl.enableVertexAttribArray(locPos)` | Activa esa ranura para que la GPU la lea durante el dibujo. |
+| `gl.vertexAttribPointer(locPos, 3, gl.FLOAT, false, stride, 0)` | Dice a la GPU: "para el atributo `locPos`, lee **3 componentes** de tipo **FLOAT**, no normalices, salta **32 bytes** entre vértices (stride), y empieza en el byte **0** (offset)". |
+
+---
+
+#### Líneas 134–136 — ATRIBUTO `aNormal`
+```javascript
+const locNorm = gl.getAttribLocation(prog, "aNormal");
+gl.enableVertexAttribArray(locNorm);
+gl.vertexAttribPointer(locNorm, 3, gl.FLOAT, false, stride, 3 * Float32Array.BYTES_PER_ELEMENT);
+```
+- Igual pero con **offset = 12 bytes** (`3 × 4`). La normal empieza después de los 3 floats de posición.
+
+---
+
+#### Líneas 138–140 — ATRIBUTO `aTexCoord`
+```javascript
+const locTexCoord = gl.getAttribLocation(prog, "aTexCoord");
+gl.enableVertexAttribArray(locTexCoord);
+gl.vertexAttribPointer(locTexCoord, 2, gl.FLOAT, false, stride, 6 * Float32Array.BYTES_PER_ELEMENT);
+```
+- Offset = **24 bytes** (`6 × 4`). Solo **2 componentes** (U, V).
+
+---
+
+### BLOQUE 6: Textura Procedural (Líneas 142–189)
+
+---
+
+#### Líneas 142–145
+```javascript
+function crearTexturaProcedural(gl) {
+    const ancho = 8;
+    const alto = 4;
+    const data = new Uint8Array(ancho * alto * 4);
+```
+- Crea una textura de **8×4 píxeles** (muy pequeña a propósito — el filtro bilineal la suavizará).
+- `Uint8Array(8 × 4 × 4)` = `Uint8Array(128)`: 128 bytes. Cada píxel tiene 4 componentes (R,G,B,A) de 1 byte cada uno.
+
+---
+
+#### Líneas 147–164 — PATRÓN AJEDREZADO
+```javascript
+    for (let y = 0; y < alto; y++) {
+        for (let x = 0; x < ancho; x++) {
+            const index = (y * ancho + x) * 4;
+            const esNaranja = (x + y) % 2 === 0;
+
+            if (esNaranja) {
+                data[index] = 245;     // R
+                data[index + 1] = 125; // G
+                data[index + 2] = 30;  // B
+                data[index + 3] = 255; // A
+            } else {
+                data[index] = 30;      // R
+                data[index + 1] = 120; // G
+                data[index + 2] = 220; // B
+                data[index + 3] = 255; // A
+            }
+        }
+    }
+```
+
+| Línea | Qué hace |
+|---|---|
+| `for (let y = 0; y < alto; y++)` | Recorre las 4 filas de la textura. |
+| `for (let x = 0; x < ancho; x++)` | Recorre las 8 columnas de cada fila. |
+| `const index = (y * ancho + x) * 4;` | Calcula el índice en el arreglo lineal. Ejemplo: píxel (x=2, y=1) → `(1×8 + 2) × 4 = 40`. El primer byte de ese píxel está en `data[40]`. |
+| `(x + y) % 2 === 0` | **Truco del tablero de ajedrez**: si la suma de la columna y la fila es par, es naranja; si es impar, es azul. Ej: (0,0)=par→naranja, (1,0)=impar→azul, (0,1)=impar→azul, (1,1)=par→naranja. |
+| `data[index] = 245; ...` | Escribe los 4 bytes RGBA del píxel naranja: (245, 125, 30, 255). |
+| `data[index] = 30; ...` | Escribe los 4 bytes RGBA del píxel azul: (30, 120, 220, 255). |
+| `255` para Alpha | Totalmente opaco. |
+
+---
+
+#### Líneas 166–179 — SUBIR TEXTURA A LA GPU
+```javascript
+    const textura = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, textura);
+
+    gl.texImage2D(
+        gl.TEXTURE_2D,   // tipo de textura
+        0,               // nivel de mipmap (0 = base)
+        gl.RGBA,         // formato interno en la GPU
+        ancho,           // ancho en píxeles
+        alto,            // alto en píxeles
+        0,               // borde (siempre 0 en WebGL)
+        gl.RGBA,         // formato de los datos de entrada
+        gl.UNSIGNED_BYTE,// tipo de datos (0-255 por canal)
+        data             // el Uint8Array con los píxeles
+    );
+```
+
+| Línea | Qué hace |
+|---|---|
+| `gl.createTexture()` | Reserva espacio para una textura en la VRAM de la GPU. |
+| `gl.bindTexture(gl.TEXTURE_2D, textura)` | Conecta esa textura al punto de enlace `TEXTURE_2D`. |
+| `gl.texImage2D(...)` | Copia los 128 bytes del arreglo `data` a la VRAM como una imagen de 8×4 píxeles RGBA. |
+
+---
+
+#### Líneas 181–184 — PARÁMETROS DE TEXTURA
+```javascript
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+```
+
+| Parámetro | Valor | Significado |
+|---|---|---|
+| `TEXTURE_MIN_FILTER` | `gl.LINEAR` | Cuando la textura se ve **más pequeña** que su tamaño real (lejos), interpola bilinealmente entre 4 texels vecinos → suave. `gl.NEAREST` tomaría el texel más cercano → pixelado. |
+| `TEXTURE_MAG_FILTER` | `gl.LINEAR` | Cuando la textura se ve **más grande** (cerca), también interpola → suave. |
+| `TEXTURE_WRAP_S` | `gl.REPEAT` | Si la coordenada U sale del rango [0,1], la textura se **repite** (mosaico). Ej: U=1.5 se lee como U=0.5. |
+| `TEXTURE_WRAP_T` | `gl.CLAMP_TO_EDGE` | Si V sale del rango [0,1], se **sujeta al borde**. V=1.3 se lee como V=1.0. Esto evita artefactos en los polos de la esfera. |
+
+---
+
+### BLOQUE 7: Módulo Matemático (Líneas 191–288)
+
+---
+
+#### Líneas 191–198 — MATRIZ DE TRASLACIÓN
+```javascript
+function matTrans4(tx, ty, tz) {
+    return new Float32Array([
+        1, 0, 0, 0,
+        0, 1, 0, 0,
+        0, 0, 1, 0,
+        tx, ty, tz, 1
+    ]);
+}
+```
+- Crea una **matriz de traslación** 4×4 en **orden columna-mayor** (column-major).
+- ⚠️ **Orden columna-mayor**: los primeros 4 números son la **columna 0**, los siguientes 4 la **columna 1**, etc.
+- La traslación (tx, ty, tz) queda en los índices [12, 13, 14] del arreglo.
+- **Nota**: Esta función existe en el código pero **no se usa** en el render loop actual (la esfera solo rota, no se traslada).
+
+---
+
+#### Líneas 200–209 — ROTACIÓN ALREDEDOR DE X
+```javascript
+function matRotX(ang) {
+    const c = Math.cos(ang);
+    const s = Math.sin(ang);
+    return new Float32Array([
+        1, 0, 0, 0,
+        0, c, s, 0,
+        0, -s, c, 0,
+        0, 0, 0, 1
+    ]);
+}
+```
+- Rota alrededor del eje X. El eje X queda fijo; Y y Z se mezclan según $\cos$ y $\sin$.
+- `c = cos(ang)`, `s = sin(ang)`.
+- Recordando la convención columna-mayor, la matriz es:
+
+$$R_x = \begin{pmatrix} 1 & 0 & 0 & 0 \\ 0 & \cos & -\sin & 0 \\ 0 & \sin & \cos & 0 \\ 0 & 0 & 0 & 1 \end{pmatrix}$$
+
+---
+
+#### Líneas 211–220 — ROTACIÓN ALREDEDOR DE Y
+```javascript
+function matRotY(ang) {
+    const c = Math.cos(ang);
+    const s = Math.sin(ang);
+    return new Float32Array([
+        c, 0, -s, 0,
+        0, 1, 0, 0,
+        s, 0, c, 0,
+        0, 0, 0, 1
+    ]);
+}
+```
+- Rota alrededor del eje Y. El eje Y queda fijo; X y Z se mezclan.
+
+---
+
+#### Líneas 222–234 — MULTIPLICACIÓN DE MATRICES 4×4
+```javascript
+function multMat4(a, b) {
+    const out = new Float32Array(16);
+    for (let col = 0; col < 4; ++col) {
+        for (let row = 0; row < 4; ++row) {
+            let sum = 0;
+            for (let i = 0; i < 4; ++i) {
+                sum += a[i * 4 + row] * b[col * 4 + i];
+            }
+            out[col * 4 + row] = sum;
+        }
+    }
+    return out;
+}
+```
+
+| Línea | Qué hace |
+|---|---|
+| `const out = new Float32Array(16);` | Crea la matriz resultado: 16 floats (4×4), todos en 0. |
+| `for (let col = 0; col < 4; ++col)` | Recorre las 4 columnas del resultado. |
+| `for (let row = 0; row < 4; ++row)` | Recorre las 4 filas de cada columna. |
+| `let sum = 0;` | Acumulador para el producto punto. |
+| `for (let i = 0; i < 4; ++i)` | Bucle interno: suma 4 productos. |
+| `a[i * 4 + row]` | Accede al elemento (row, i) de la matriz `a`. En column-major, la columna `i` empieza en el índice `i*4`, y el elemento en la fila `row` es `i*4 + row`. |
+| `b[col * 4 + i]` | Accede al elemento (i, col) de la matriz `b`. |
+| `sum += ...` | Acumula el producto. |
+| `out[col * 4 + row] = sum;` | Guarda el resultado en la posición (row, col) de la matriz de salida. |
+
+- Esto calcula: $\text{out}_{row,col} = \sum_{i=0}^{3} a_{row,i} \times b_{i,col}$ (la definición estándar de multiplicación de matrices).
+
+---
+
+#### Líneas 236–258 — FUNCIONES AUXILIARES DE VECTORES 3D
+```javascript
+function vec3Sub(a, b) { return [a[0]-b[0], a[1]-b[1], a[2]-b[2]]; }
+```
+- Resta componente a componente: $\vec{a} - \vec{b}$.
+
+```javascript
+function vec3Len(v) { return Math.hypot(v[0], v[1], v[2]); }
+```
+- Longitud (magnitud) del vector: $\|\vec{v}\| = \sqrt{x^2+y^2+z^2}$.
+
+```javascript
+function vec3Norm(v) {
+    const len = vec3Len(v);
+    if (len > 0.00001) { return [v[0]/len, v[1]/len, v[2]/len]; }
+    return [0, 0, 0];
+}
+```
+- **Normaliza** el vector (lo convierte a longitud 1). Si la longitud es prácticamente 0, devuelve `[0,0,0]` para evitar división por cero.
+
+```javascript
+function vec3Cross(a, b) {
+    return [
+        a[1]*b[2] - a[2]*b[1],
+        a[2]*b[0] - a[0]*b[2],
+        a[0]*b[1] - a[1]*b[0]
+    ];
+}
+```
+- **Producto cruz**: devuelve un vector **perpendicular** a `a` y `b`. Crucial para construir sistemas de coordenadas ortogonales (como el de la cámara).
+
+---
+
+#### Líneas 260–277 — MATRIZ LOOKAT (CÁMARA)
+```javascript
+function matLookAt(eye, target, up) {
+    let z = vec3Sub(eye, target);   // Dirección "hacia atrás" de la cámara
+    z = vec3Norm(z);                // Normalizar
+    let x = vec3Cross(up, z);      // Eje "derecha" de la cámara
+    x = vec3Norm(x);
+    let y = vec3Cross(z, x);      // Eje "arriba real" de la cámara
+    y = vec3Norm(y);
+
+    return new Float32Array([
+        x[0], y[0], z[0], 0,
+        x[1], y[1], z[1], 0,
+        x[2], y[2], z[2], 0,
+        -(x[0]*eye[0] + x[1]*eye[1] + x[2]*eye[2]),
+        -(y[0]*eye[0] + y[1]*eye[1] + y[2]*eye[2]),
+        -(z[0]*eye[0] + z[1]*eye[1] + z[2]*eye[2]),
+        1
+    ]);
+}
+```
+
+**Paso a paso:**
+1. `z = normalize(eye - target)`: Vector que apunta **desde el target hacia el ojo** (convención OpenGL: el eje Z de la cámara apunta "hacia atrás").
+2. `x = normalize(up × z)`: Producto cruz entre el "arriba del mundo" y el eje Z de la cámara → da el eje X (derecha).
+3. `y = normalize(z × x)`: Producto cruz entre Z y X → da el Y real (arriba de la cámara, ortogonal a los otros dos).
+4. La última fila contiene los productos punto negativos `-(x · eye)`, `-(y · eye)`, `-(z · eye)`. Esto aplica la traslación que "mueve el mundo" para que la cámara quede en el origen del sistema de coordenadas de vista.
+
+---
+
+#### Líneas 279–288 — PROYECCIÓN PERSPECTIVA
+```javascript
+function matPersp(fovRad, aspect, near, far) {
+    const f = 1.0 / Math.tan(fovRad / 2);
+    const nf = 1 / (near - far);
+    return new Float32Array([
+        f / aspect, 0, 0, 0,
+        0, f, 0, 0,
+        0, 0, (far + near) * nf, -1,
+        0, 0, (2 * far * near) * nf, 0
+    ]);
+}
+```
+
+| Variable | Significado |
+|---|---|
+| `fovRad` | Ángulo de visión vertical en radianes. 60° = 1.047 rad. Un valor más grande da una vista más "gran angular" (más distorsión). |
+| `aspect` | Relación de aspecto = ancho/alto = 900/600 = 1.5. Evita que la imagen se deforme. |
+| `near` | Plano cercano (0.1). Objetos más cercanos que esto se recortan. |
+| `far` | Plano lejano (100.0). Objetos más lejanos que esto se recortan. |
+| `f = 1/tan(fov/2)` | Factor de escala focal. Cuanto mayor sea el FOV, menor es `f`, y más se "encoge" la escena. |
+| El `-1` en posición `[2,3]` | Este es el truco de la perspectiva. Al multiplicar un punto $(x,y,z,1)$ por esta matriz, el componente $w$ del resultado se convierte en $-z$. Luego la GPU divide todo por $w$: $x' = x/(-z)$. Los objetos lejanos (gran $|z|$) se dividen por un número mayor → se ven más pequeños. **Esto es lo que crea el efecto de profundidad**. |
+
+---
+
+### BLOQUE 8: Configuración de Uniforms y Cámara (Líneas 290–316)
+
+---
+
+#### Líneas 290–296
+```javascript
+gl.useProgram(prog);
+const locMat = gl.getUniformLocation(prog, "uModelMatrix");
+const locView = gl.getUniformLocation(prog, "uViewMatrix");
+const locProj = gl.getUniformLocation(prog, "uProjectionMatrix");
+const locLightDir = gl.getUniformLocation(prog, "uLightDirection");
+const locAmbient = gl.getUniformLocation(prog, "uAmbientStrength");
+const locTexture = gl.getUniformLocation(prog, "uTexture");
+```
+
+| Línea | Qué hace |
+|---|---|
+| `gl.useProgram(prog)` | Activa el programa compilado en la GPU. Todas las operaciones posteriores usarán estos shaders. |
+| `gl.getUniformLocation(prog, "nombre")` | Pregunta al programa: "¿en qué dirección de memoria de la GPU está la variable `nombre`?". Devuelve un puntero que luego usaremos para enviarle datos. |
+
+---
+
+#### Líneas 298–307 — CONSTRUIR CÁMARA Y PROYECCIÓN
+```javascript
+const eye = [0.0, 1.5, 4.5];
+const target = [0.0, 0.0, 0.0];
+const up = [0.0, 1.0, 0.0];
+const viewMatrix = matLookAt(eye, target, up);
+
+const fovRad = 60 * Math.PI / 180;
+const aspect = canvas.width / canvas.height;
+const near = 0.1;
+const far = 100.0;
+const projMatrix = matPersp(fovRad, aspect, near, far);
+```
+
+| Variable | Significado |
+|---|---|
+| `eye = [0, 1.5, 4.5]` | La cámara está en X=0 (centrada), Y=1.5 (ligeramente arriba), Z=4.5 (delante de la esfera). |
+| `target = [0, 0, 0]` | La cámara mira al origen (donde está la esfera). |
+| `up = [0, 1, 0]` | "Arriba" es el eje Y positivo. |
+| `60 * Math.PI / 180` | Convierte 60 grados a radianes. |
+
+---
+
+#### Líneas 309–316 — ENVIAR UNIFORMS A LA GPU
+```javascript
+gl.uniformMatrix4fv(locView, false, viewMatrix);
+gl.uniformMatrix4fv(locProj, false, projMatrix);
+gl.uniform3fv(locLightDir, [1.0, 0.7, 1.0]);
+gl.uniform1f(locAmbient, 0.20);
+
+gl.activeTexture(gl.TEXTURE0);
+gl.bindTexture(gl.TEXTURE_2D, textura);
+gl.uniform1i(locTexture, 0);
+```
+
+| Línea | Qué hace |
+|---|---|
+| `gl.uniformMatrix4fv(locView, false, viewMatrix)` | Envía la matriz de vista a la GPU. `false` = no transponer (ya está en column-major). |
+| `gl.uniformMatrix4fv(locProj, false, projMatrix)` | Envía la matriz de proyección. |
+| `gl.uniform3fv(locLightDir, [1.0, 0.7, 1.0])` | La luz viene de la dirección (1, 0.7, 1): diagonal hacia arriba-derecha-adelante. |
+| `gl.uniform1f(locAmbient, 0.20)` | La luz ambiental es el 20% del brillo total. |
+| `gl.activeTexture(gl.TEXTURE0)` | Activa la **ranura de textura 0** de la GPU (las GPUs tienen múltiples ranuras para usar varias texturas simultáneamente). |
+| `gl.bindTexture(gl.TEXTURE_2D, textura)` | Conecta nuestra textura a esa ranura. |
+| `gl.uniform1i(locTexture, 0)` | Le dice al `sampler2D` del shader: "lee de la ranura 0". |
+
+---
+
+### BLOQUE 9: Render Loop (Líneas 318–350)
+
+---
+
+#### Líneas 318–322
+```javascript
+let anguloX = 0.0;
+let anguloY = 0.0;
+let tiempoAnterior = 0.0;
+const velocidadX = 0.15;
+const velocidadY = 0.45;
+```
+- Variables de estado de la animación. Usan `let` porque los ángulos y el tiempo cambian cada cuadro.
+- `velocidadX = 0.15` rad/s: rotación lenta alrededor de X.
+- `velocidadY = 0.45` rad/s: rotación más rápida alrededor de Y.
+
+---
+
+#### Línea 324
+```javascript
+function render(tiempoActual) {
+```
+- `tiempoActual`: El navegador pasa automáticamente el tiempo en **milisegundos** desde que la página se cargó.
+
+---
+
+#### Línea 325
+```javascript
+    tiempoActual *= 0.001;
+```
+- **`*= 0.001`**: Es lo mismo que `tiempoActual = tiempoActual * 0.001`. Convierte milisegundos a **segundos** (ej: 16666 ms → 16.666 s).
+
+---
+
+#### Líneas 326–327
+```javascript
+    let deltaTime = tiempoActual - tiempoAnterior;
+    tiempoAnterior = tiempoActual;
+```
+- **`deltaTime`**: Tiempo transcurrido desde el cuadro anterior (en segundos). A 60 FPS, `deltaTime ≈ 0.0167 s`.
+- Luego guarda el tiempo actual como `tiempoAnterior` para el próximo cuadro.
+
+---
+
+#### Líneas 329–331
+```javascript
+    if (deltaTime > 0.1) {
+        deltaTime = 0.0;
+    }
+```
+- **Protección contra saltos**: Si pasó más de 0.1 segundos (100 ms), algo raro ocurrió:
+  - El usuario cambió de pestaña y volvió.
+  - El primer cuadro (donde `tiempoAnterior = 0`).
+- Sin esta protección, `deltaTime` sería enorme y la esfera daría un salto brusco de rotación. Al ponerlo en `0.0`, ese cuadro simplemente no aplica rotación.
+
+---
+
+#### Líneas 333–334
+```javascript
+    anguloX += velocidadX * deltaTime;
+    anguloY += velocidadY * deltaTime;
+```
+- **`+=`**: Es `anguloX = anguloX + velocidadX * deltaTime`.
+- Incrementa los ángulos proporcionalmente al tiempo transcurrido.
+- **¿Por qué multiplicar por `deltaTime`?** Para que la velocidad sea **independiente de los FPS**:
+  - A 60 FPS: `deltaTime ≈ 0.0167`, cada cuadro rota `0.45 × 0.0167 ≈ 0.0075 rad`.
+  - A 30 FPS: `deltaTime ≈ 0.0333`, cada cuadro rota `0.45 × 0.0333 ≈ 0.0150 rad`.
+  - En 1 segundo: ambos rotan `0.45 rad` en total. ✅
+
+---
+
+#### Líneas 336–338
+```javascript
+    const Rx = matRotX(anguloX);
+    const Ry = matRotY(anguloY);
+    const M = multMat4(Ry, Rx);
+```
+- `Rx`: Matriz que rota `anguloX` radianes alrededor del eje X.
+- `Ry`: Matriz que rota `anguloY` radianes alrededor del eje Y.
+- `M = Ry × Rx`: Primero se aplica la rotación en X, luego la rotación en Y. Esta es la **Matriz de Modelo** que transforma la esfera del espacio local al espacio del mundo.
+
+---
+
+#### Línea 340
+```javascript
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+```
+- **`|`** (operador OR a nivel de bits): combina dos banderas.
+- Limpia simultáneamente:
+  - `COLOR_BUFFER_BIT`: Pinta toda la pantalla del color definido en `clearColor` (negro).
+  - `DEPTH_BUFFER_BIT`: Resetea todos los valores del Z-buffer a la distancia máxima (1.0).
+- Sin esto, cada cuadro nuevo se dibujaría encima del anterior creando un "rastro".
+
+---
+
+#### Línea 343
+```javascript
+    gl.uniformMatrix4fv(locMat, false, M);
+```
+- Envía la **nueva** Matriz de Modelo `M` (que cambia cada cuadro porque los ángulos cambian) a la GPU.
+
+---
+
+#### Línea 344
+```javascript
+    gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
+```
+- **¡ESTA ES LA LÍNEA QUE DISPARA TODO EL PIPELINE DE LA GPU!**
+  - `gl.TRIANGLES`: Cada grupo de 3 índices forma un triángulo.
+  - `indices.length`: Cuántos índices dibujar (todos).
+  - `gl.UNSIGNED_SHORT`: Los índices son `Uint16` (enteros sin signo de 16 bits).
+  - `0`: Offset en bytes dentro del buffer de índices (empezar desde el principio).
+- La GPU lee los índices, ensambla triángulos, ejecuta el vertex shader, rasteriza, ejecuta el fragment shader, aplica el depth test, y escribe los píxeles finales.
+
+---
+
+#### Línea 347
+```javascript
+    requestAnimationFrame(render);
+```
+- Programa la **siguiente** llamada a `render` justo antes del próximo refresco de pantalla.
+- Esto crea un **bucle infinito sincronizado con el monitor**: `render → requestAnimationFrame → render → requestAnimationFrame → ...`
+
+---
+
+#### Línea 350
+```javascript
+requestAnimationFrame(render);
+```
+- **Primera invocación**: arranca el bucle de renderizado por primera vez.
+
+---
+
+## 3. 📊 Tabla Completa de Métodos Nativos WebGL2
+
+| # | Método `gl.*` | Qué hace exactamente en la GPU |
+|---|---|---|
+| 1 | `getContext("webgl2")` | Crea el contexto de renderizado WebGL2 y conecta JavaScript con el driver de la GPU. |
+| 2 | `gl.viewport(x, y, w, h)` | Define la transformación que mapea coordenadas NDC [-1,+1] a píxeles en el canvas. |
+| 3 | `gl.clearColor(r, g, b, a)` | Almacena el color RGBA que se usará para borrar el framebuffer. |
+| 4 | `gl.enable(gl.DEPTH_TEST)` | Activa la comparación de profundidad por hardware (Z-buffer). |
+| 5 | `gl.createBuffer()` | Reserva un bloque de memoria en la VRAM para almacenar datos de vértices o índices. |
+| 6 | `gl.bindBuffer(target, buf)` | Conecta un buffer al punto de enlace especificado (`ARRAY_BUFFER` o `ELEMENT_ARRAY_BUFFER`). |
+| 7 | `gl.bufferData(target, data, usage)` | Copia datos binarios desde la RAM de la CPU a la VRAM de la GPU. |
+| 8 | `gl.createShader(type)` | Crea un contenedor vacío para un shader en la GPU. |
+| 9 | `gl.shaderSource(shader, src)` | Carga el código GLSL (texto) en el contenedor del shader. |
+| 10 | `gl.compileShader(shader)` | El compilador de la GPU traduce el GLSL a código máquina binario. |
+| 11 | `gl.getShaderParameter(s, p)` | Consulta si la compilación del shader fue exitosa. |
+| 12 | `gl.getShaderInfoLog(shader)` | Recupera mensajes de error/advertencia del compilador de la GPU. |
+| 13 | `gl.createProgram()` | Crea un programa ejecutable que unirá vertex shader + fragment shader. |
+| 14 | `gl.attachShader(prog, shader)` | Adjunta un shader compilado al programa. |
+| 15 | `gl.linkProgram(prog)` | Enlaza ambos shaders verificando compatibilidad de interfaces (out↔in). |
+| 16 | `gl.getProgramParameter(p, pn)` | Consulta si el enlazado del programa fue exitoso. |
+| 17 | `gl.getProgramInfoLog(prog)` | Recupera mensajes de error del enlazador. |
+| 18 | `gl.createVertexArray()` | Crea un VAO que memoriza la configuración de lectura de buffers. |
+| 19 | `gl.bindVertexArray(vao)` | Activa un VAO, restaurando toda su configuración almacenada. |
+| 20 | `gl.getAttribLocation(prog, name)` | Obtiene el índice de ranura de un atributo `in` del vertex shader. |
+| 21 | `gl.enableVertexAttribArray(loc)` | Habilita la lectura automática de datos del buffer para ese atributo. |
+| 22 | `gl.vertexAttribPointer(...)` | Describe cómo leer datos del buffer: componentes, tipo, stride, offset. |
+| 23 | `gl.createTexture()` | Reserva espacio para una textura en la VRAM. |
+| 24 | `gl.bindTexture(target, tex)` | Conecta una textura a la unidad de textura activa. |
+| 25 | `gl.texImage2D(...)` | Copia datos de imagen (píxeles) desde la CPU a la textura en la VRAM. |
+| 26 | `gl.texParameteri(t, p, v)` | Configura filtrado (LINEAR/NEAREST) y repetición (REPEAT/CLAMP) de la textura. |
+| 27 | `gl.useProgram(prog)` | Instala el programa como el shader activo para los siguientes dibujos. |
+| 28 | `gl.getUniformLocation(prog, n)` | Obtiene la dirección de memoria de una variable uniform en el shader. |
+| 29 | `gl.uniformMatrix4fv(l, t, d)` | Envía una matriz 4×4 al shader (16 floats). |
+| 30 | `gl.uniform3fv(loc, data)` | Envía un vector de 3 floats (vec3) al shader. |
+| 31 | `gl.uniform1f(loc, value)` | Envía un único float al shader. |
+| 32 | `gl.uniform1i(loc, value)` | Envía un entero al shader (usado para asignar ranuras de textura). |
+| 33 | `gl.activeTexture(unit)` | Selecciona la ranura de textura activa (TEXTURE0, TEXTURE1, etc.). |
+| 34 | `gl.clear(mask)` | Borra los buffers indicados (color y/o profundidad) con sus valores preestablecidos. |
+| 35 | `gl.drawElements(mode, n, t, o)` | **Dispara el pipeline completo de la GPU**: lee índices, ensambla triángulos, ejecuta shaders y escribe píxeles. |
