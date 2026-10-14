@@ -250,6 +250,12 @@ function multMat4(a, b) {
     return out;
 }
 
+// Alias de conveniencia para la composición matricial
+const traslacion = matTrans4;
+const escala = matScale4;
+const rotacionX = matRotX;
+const rotacionY = matRotY;
+
 function vec3Sub(a, b) {
     return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 }
@@ -313,7 +319,7 @@ const lightLoc = gl.getUniformLocation(prog, "uLightDirection");
 const locTexture = gl.getUniformLocation(prog, "uTexture");
 const locEmissive = gl.getUniformLocation(prog, "uEmissive");
 
-const eye = [0.0, 3.0, 9.0];
+const eye = [0.0, 4.5, 10.0];
 const target = [0.0, 0.0, 0.0];
 const up = [0.0, 1.0, 0.0];
 const viewMatrix = matLookAt(eye, target, up);
@@ -343,21 +349,26 @@ function dibujarCuerpo(textura, modelMatrix, emisivo) {
 // --- 7. Bucle de Animación y Renderizado ---
 let giroSol = 0.0;
 let giroTierra = 0.0;
+let anguloOrbitaTierra = 0.0;
+const velocidadGiroSol = 0.10;
+const velocidadGiroTierra = 0.80;
+const velocidadOrbitaTierra = 0.25;
+const distanciaTierraSol = 4.0;
+
 let tiempoAnterior = 0.0;
-const velGiroSol = 0.35;
-const velGiroTierra = 0.95;
 
 function render(tiempoActual) {
     tiempoActual *= 0.001;
-    let deltaTime = tiempoActual - tiempoAnterior;
+    let dt = tiempoActual - tiempoAnterior;
     tiempoAnterior = tiempoActual;
 
-    if (deltaTime > 0.1) {
-        deltaTime = 0.0;
+    if (dt > 0.1) {
+        dt = 0.0;
     }
 
-    giroSol += velGiroSol * deltaTime;
-    giroTierra += velGiroTierra * deltaTime;
+    giroSol += velocidadGiroSol * dt;
+    giroTierra += velocidadGiroTierra * dt;
+    anguloOrbitaTierra += velocidadOrbitaTierra * dt;
 
     // Limpieza de color y profundidad
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -365,17 +376,22 @@ function render(tiempoActual) {
     // Enlazar el VAO de la esfera una sola vez por frame
     gl.bindVertexArray(vao);
 
-    // Sol: escala de 1.35, rotación sobre su eje Y (giroSol), emisivo = true
-    const scaleSol = matScale4(1.35, 1.35, 1.35);
-    const rotSol = matRotY(giroSol);
-    const modelSol = multMat4(rotSol, scaleSol);
+    // Matriz del Sol: rotación sobre su eje Y (giroSol) y escala de 1.35 en X, Y, Z
+    const RSol = rotacionY(giroSol);
+    const SSol = escala(1.35, 1.35, 1.35);
+    const modelSol = multMat4(RSol, SSol);
     dibujarCuerpo(texturaSol, modelSol, true);
 
-    // Tierra: escala de 0.55, rotación sobre su eje Y (giroTierra), traslación X = 3.0, emisivo = false
-    const scaleTierra = matScale4(0.55, 0.55, 0.55);
-    const rotTierra = matRotY(giroTierra);
-    const transTierra = matTrans4(3.0, 0.0, 0.0);
-    const modelTierra = multMat4(transTierra, multMat4(rotTierra, scaleTierra));
+    // Matriz de la Tierra (Composición estricta: R_orbita * T_distancia * R_propia * S)
+    const ROrbita = rotacionY(anguloOrbitaTierra);
+    const TDistancia = traslacion(distanciaTierraSol, 0.0, 0.0);
+    const RGiroTierra = rotacionY(giroTierra);
+    const STierra = escala(0.55, 0.55, 0.55);
+
+    const giroYEscala = multMat4(RGiroTierra, STierra);
+    const tierraLocal = multMat4(TDistancia, giroYEscala);
+    const modelTierra = multMat4(ROrbita, tierraLocal);
+
     dibujarCuerpo(texturaTierra, modelTierra, false);
 
     requestAnimationFrame(render);
