@@ -14,7 +14,7 @@ Recorrido interactivo por Jewel Changi Airport (Singapur) a escala real. Se pued
 
 ### En línea
 
-Entrar a **https://dayvidjuni.github.io/Compu-grafica/**. No hay que instalar nada.
+Entrar a **https://sweet-swan-987751.netlify.app/**. No hay que instalar nada.
 
 ### En la propia computadora
 

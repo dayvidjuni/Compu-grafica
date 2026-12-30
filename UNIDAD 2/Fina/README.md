@@ -4,7 +4,7 @@ Recorrido interactivo por Jewel Changi Airport (Singapur) a escala real 1:1. Inc
 
 Solo usa Three.js (r188) y sus complementos oficiales (`three/addons`). Vite sirve y empaqueta el proyecto.
 
-**Ver en línea:** https://dayvidjuni.github.io/Compu-grafica/ · **[Manual de usuario](MANUAL_DE_USUARIO.md)**
+**Ver en línea:** https://sweet-swan-987751.netlify.app/ · **[Manual de usuario](MANUAL_DE_USUARIO.md)**
 
 ```bash
 npm ci
