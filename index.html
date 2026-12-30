@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Jewel Changi en 3D</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%2315403a'/%3E%3Cpath d='M16 7v18' stroke='%2385dcea' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+  <script type="module" crossorigin src="./assets/index-DMNK1zM8.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-_xo7TSCW.css">
+</head>
+<body>
+  <div id="intro">
+    <div class="caja">
+      <p class="antetitulo">Computación Gráfica · Unidad II · Three.js</p>
+      <h1>Jewel Changi</h1>
+      <p class="lema">Recorrido por el Forest Valley, la cascada Rain Vortex, sus tiendas y el aeropuerto que la rodea, a escala real.</p>
+      <ul class="cifras">
+        <li><b>206 × 153 m</b><span>contorno real (OpenStreetMap)</span></li>
+        <li><b>40 m</b><span>de caída de agua</span></li>
+        <li><b id="resumen-tiendas">126</b><span>tiendas reales por nivel</span></li>
+        <li><b>Sol real</b><span>posición del sol en Singapur, hora a hora</span></li>
+      </ul>
+      <button id="start" disabled>Cargando…</button>
+    </div>
+  </div>
+
+  <nav aria-label="Controles">
+    <button data-k="1" data-vista="1"><kbd>1</kbd> Paseo</button>
+    <button data-k="2" data-vista="2"><kbd>2</kbd> Elevada</button>
+    <button data-k="3" data-vista="3"><kbd>3</kbd> General</button>
+    <button data-k="4" data-vista="4"><kbd>4</kbd> Aeropuerto</button>
+    <button data-k="5" data-vista="5"><kbd>5</kbd> Canopy Park</button>
+    <button data-k="t" id="b-tren"><kbd>T</kbd> Skytrain</button>
+    <button data-k="d" id="b-dir"><kbd>D</kbd> Tiendas</button>
+    <button data-k="r"><kbd>R</kbd> Restablecer</button>
+    <span class="separador"></span>
+    <button data-k="n" id="b-noche"><kbd>N</kbd> Noche</button>
+    <button data-k="l" id="b-luces"><kbd>L</kbd> Luces</button>
+    <button data-k="b" id="b-brillo"><kbd>B</kbd> Brillo</button>
+    <button data-k="q" id="b-calidad"><kbd>Q</kbd> Calidad alta</button>
+    <button data-k="m" id="b-sonido"><kbd>M</kbd> Sonido</button>
+    <button data-k=" " id="b-pausa"><kbd>Espacio</kbd> Pausar</button>
+  </nav>
+
+  <section id="reloj" aria-label="Hora de Singapur">
+    <span id="hora">Singapur</span>
+    <input id="deslizador" type="range" min="0" max="1439" step="1" aria-label="Hora del día">
+    <button data-k="h"><kbd>H</kbd> Ahora</button>
+    <button id="b-rapido" title="Adelantar el reloj: 10 minutos por segundo">×600</button>
+  </section>
+
+  <div id="aviso" hidden><span>Dentro de</span> <b></b> · arrastra para mirar · <button data-k="escape"><kbd>Esc</kbd> Salir</button></div>
+
+  <aside id="ficha" hidden>
+    <button data-k="escape" class="cerrar" aria-label="Cerrar">×</button>
+    <h2></h2>
+    <p></p>
+    <dl></dl>
+    <div class="acciones"></div>
+  </aside>
+
+  <aside id="directorio" hidden>
+    <header><h2>Directorio de tiendas</h2><button data-k="d" class="cerrar" aria-label="Cerrar">×</button></header>
+    <input type="search" placeholder="Buscar por nombre o rubro" aria-label="Buscar tienda">
+    <div class="niveles">
+      <button data-nivel="0" class="activo">Todos</button><button data-nivel="1">L1</button><button data-nivel="2">L2</button>
+      <button data-nivel="3">L3</button><button data-nivel="4">L4</button><button data-nivel="5">L5</button>
+    </div>
+    <ul></ul>
+    <small></small>
+  </aside>
+
+  <div id="mapa"><canvas width="230" height="170"></canvas><span id="fps"></span></div>
+  <small id="ayuda">Arrastrar: girar · Clic derecho: desplazar · Rueda: acercar · Clic en una tienda, la cascada, el tren, un avión o una atracción: ficha</small>
+</body>
+</html>
